@@ -5,27 +5,14 @@ import type {
   InventoryItem,
   Mission,
   ReliefOrder,
-  UserProfile,
   Vehicle,
   WeatherReport,
 } from '../types/resqnet';
 import type { OrchestrationResponse } from '../agents/orchestrator';
 
-export interface RegisterResult {
-  user: UserProfile | null;
-  token: string | null;
-  requiresEmailVerification: boolean;
-  message: string;
-}
-
 async function parseJsonOrThrow<T>(resp: Response): Promise<T> {
   const data = await resp.json().catch(() => ({}));
   if (!resp.ok) {
-    if (resp.status === 405) {
-      throw new Error(
-        'HTTP 405: Registration API endpoint does not accept POST on this static host. Set VITE_SUPABASE_URL and VITE_SUPABASE_ANON_KEY to use Supabase Auth, or run the full-stack server (npm run dev).'
-      );
-    }
     throw new Error(data?.error || `Request failed (${resp.status})`);
   }
   return data as T;
@@ -42,164 +29,6 @@ function useSupabase(isDemo = false): boolean {
 }
 
 export const apiService = {
-  async login(
-    email: string,
-    password: string
-  ): Promise<{ user: UserProfile; token: string }> {
-    if (isSupabaseConfigured && supabase) {
-      const { data, error } = await supabase.auth.signInWithPassword({
-        email: email.trim(),
-        password,
-      });
-      if (error || !data.user || !data.session) {
-        throw new Error(error?.message || 'Invalid email or password.');
-      }
-      const { data: profileRow } = await supabase
-        .from('profiles')
-        .select('*')
-        .eq('id', data.user.id)
-        .maybeSingle();
-
-      const meta = (data.user.user_metadata ?? {}) as Record<string, unknown>;
-      return {
-        token: data.session.access_token,
-        user: {
-          id: data.user.id,
-          email: data.user.email ?? email.trim(),
-          fullName:
-            (profileRow?.full_name as string | undefined) ??
-            (meta.full_name as string | undefined) ??
-            'Operator',
-          role: (profileRow?.role as UserProfile['role'] | undefined) ?? 'operator',
-          organization:
-            (profileRow?.organization as string | undefined) ??
-            (meta.organization as string | undefined) ??
-            'Emergency Logistics Command',
-          isDemo: false,
-        },
-      };
-    }
-
-    const resp = await fetch('/api/auth/login', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ email: email.trim(), password }),
-    });
-    return parseJsonOrThrow<{ user: UserProfile; token: string }>(resp);
-  },
-
-  async register(params: {
-    email: string;
-    password: string;
-    fullName: string;
-    organization: string;
-  }): Promise<RegisterResult> {
-    if (isSupabaseConfigured && supabase) {
-      const cleanEmail = params.email.trim();
-      const { data, error } = await supabase.auth.signUp({
-        email: cleanEmail,
-        password: params.password,
-        options: {
-          data: {
-            full_name: params.fullName.trim(),
-            organization: params.organization.trim(),
-          },
-        },
-      });
-
-      if (error) {
-        throw new Error(error.message || 'Supabase registration failed.');
-      }
-      if (!data.user) {
-        throw new Error('Supabase did not return a user record during registration.');
-      }
-      if (Array.isArray(data.user.identities) && data.user.identities.length === 0) {
-        throw new Error('An account with this email already exists. Please sign in instead.');
-      }
-
-      if (!data.session) {
-        return {
-          user: null,
-          token: null,
-          requiresEmailVerification: true,
-          message:
-            'Registration successful! Check your email inbox to confirm your account, then sign in.',
-        };
-      }
-
-      return {
-        token: data.session.access_token,
-        requiresEmailVerification: false,
-        message: 'Account created and signed in via Supabase.',
-        user: {
-          id: data.user.id,
-          email: data.user.email ?? cleanEmail,
-          fullName: params.fullName.trim(),
-          role: 'operator',
-          organization: params.organization.trim(),
-          isDemo: false,
-        },
-      };
-    }
-
-    const resp = await fetch('/api/auth/register', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        email: params.email.trim(),
-        password: params.password,
-        fullName: params.fullName.trim(),
-        organization: params.organization.trim(),
-      }),
-    });
-    const data = await parseJsonOrThrow<{ user: UserProfile; token: string }>(resp);
-    return {
-      user: data.user,
-      token: data.token,
-      requiresEmailVerification: false,
-      message: 'Operator account created and signed in.',
-    };
-  },
-
-  async startDemoSession(): Promise<{ user: UserProfile; token: string }> {
-    const resp = await fetch('/api/auth/demo', { method: 'POST' });
-    return parseJsonOrThrow<{ user: UserProfile; token: string }>(resp);
-  },
-
-  async restoreSession(token: string): Promise<UserProfile | null> {
-    if (isSupabaseConfigured && supabase) {
-      const { data } = await supabase.auth.getUser(token);
-      if (!data.user) return null;
-      const { data: profileRow } = await supabase
-        .from('profiles')
-        .select('*')
-        .eq('id', data.user.id)
-        .maybeSingle();
-      const meta = (data.user.user_metadata ?? {}) as Record<string, unknown>;
-      return {
-        id: data.user.id,
-        email: data.user.email ?? '',
-        fullName:
-          (profileRow?.full_name as string | undefined) ??
-          (meta.full_name as string | undefined) ??
-          'Operator',
-        role: (profileRow?.role as UserProfile['role'] | undefined) ?? 'operator',
-        organization:
-          (profileRow?.organization as string | undefined) ??
-          (meta.organization as string | undefined) ??
-          'Emergency Logistics Command',
-        isDemo: false,
-      };
-    }
-
-    const resp = await fetch('/api/auth/me', {
-      headers: { Authorization: `Bearer ${token}` },
-    });
-    if (!resp.ok) return null;
-    const data = await resp.json();
-    return data.user ?? null;
-  },
-
   async fetchState(forceDemo = false): Promise<AppStatePayload> {
     if (useSupabase(forceDemo) && supabase) {
       const [incRes, zoneRes, invRes, vehRes, locRes, ordRes, msnRes, routeRes, logRes, actRes] =

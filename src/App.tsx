@@ -1,9 +1,9 @@
 import { useCallback, useEffect, useState } from 'react';
-import type { AppStatePayload, UserProfile } from './types/resqnet';
+import type { AppStatePayload } from './types/resqnet';
 import { apiService } from './services/api.service';
-import { isSupabaseConfigured, supabase } from './services/supabase';
+import { isSupabaseConfigured } from './services/supabase';
+import { createInitialSeedData } from './data/seedData';
 import { Layout, type NavPageId, type ToastNotice } from './components/Layout';
-import { LoginPage } from './pages/LoginPage';
 import { DashboardPage } from './pages/DashboardPage';
 import { IncidentsPage } from './pages/IncidentsPage';
 import { InventoryPage } from './pages/InventoryPage';
@@ -15,8 +15,6 @@ import { MissionsPage } from './pages/MissionsPage';
 import { ReportsPage } from './pages/ReportsPage';
 
 export default function App() {
-  const [user, setUser] = useState<UserProfile | null>(null);
-  const [token, setToken] = useState<string | null>(null);
   const [activePage, setActivePage] = useState<NavPageId>('dashboard');
   const [state, setState] = useState<AppStatePayload | null>(null);
   const [loading, setLoading] = useState(true);
@@ -34,38 +32,20 @@ export default function App() {
     setToasts((prev) => prev.filter((t) => t.id !== id));
   }, []);
 
-  const refreshState = useCallback(
-    async (forceDemo = false) => {
-      try {
-        const nextState = await apiService.fetchState(forceDemo);
-        setState(nextState);
-      } catch (err) {
-        notify(
-          'error',
-          err instanceof Error ? err.message : 'Unable to load operational data.'
-        );
-      }
-    },
-    [notify]
-  );
+  const refreshState = useCallback(async () => {
+    try {
+      const nextState = await apiService.fetchState(!isSupabaseConfigured);
+      setState(nextState);
+    } catch {
+      // Fallback cleanly to initial simulated seed data if backend API is unavailable
+      setState((prev) => prev ?? { mode: 'DEMO', ...createInitialSeedData() });
+    }
+  }, []);
 
-  // Restore Supabase Connected session if configured; keep custom Bearer tokens in React memory only
   useEffect(() => {
     let mounted = true;
     async function init() {
-      let isDemoBoot = true;
-      if (isSupabaseConfigured && supabase) {
-        const { data } = await supabase.auth.getSession();
-        if (data.session && mounted) {
-          const restored = await apiService.restoreSession(data.session.access_token);
-          if (restored && mounted) {
-            setUser(restored);
-            setToken(data.session.access_token);
-            isDemoBoot = Boolean(restored.isDemo);
-          }
-        }
-      }
-      await refreshState(isDemoBoot);
+      await refreshState();
       if (mounted) setLoading(false);
     }
     init();
@@ -74,55 +54,21 @@ export default function App() {
     };
   }, [refreshState]);
 
-  const handleAuthenticated = async (authUser: UserProfile, authToken: string) => {
-    setUser(authUser);
-    setToken(authToken);
-    setActivePage('dashboard');
-    await refreshState(Boolean(authUser.isDemo));
-    notify(
-      'success',
-      authUser.isDemo
-        ? 'Entered Demo Coordinator Mode with clearly labeled SIMULATED DATA.'
-        : `Signed in as ${authUser.fullName}.`
-    );
-  };
-
-  const handleLogout = async () => {
-    if (isSupabaseConfigured && supabase && !user?.isDemo) {
-      await supabase.auth.signOut();
-    }
-    setUser(null);
-    setToken(null);
-    setActivePage('dashboard');
-  };
-
-  if (loading) {
+  if (loading || !state) {
     return (
       <div className="flex min-h-screen items-center justify-center bg-[#070D19] text-sm text-slate-300">
-        Initializing RESQNET AI Command Environment...
+        Initializing RESQNET AI Command Center...
       </div>
     );
   }
 
-  if (!user) {
-    return <LoginPage onAuthenticated={handleAuthenticated} />;
-  }
-
-  if (!state) {
-    return (
-      <div className="flex min-h-screen items-center justify-center bg-[#070D19] text-sm text-slate-300">
-        Loading operational state...
-      </div>
-    );
-  }
+  const isDemoMode = state.mode === 'DEMO';
 
   return (
     <Layout
       activePage={activePage}
       onNavigate={setActivePage}
-      user={user}
       mode={state.mode}
-      onLogout={handleLogout}
       onQuickCoordinate={() => setActivePage('agents')}
       toasts={toasts}
       onDismissToast={dismissToast}
@@ -133,9 +79,9 @@ export default function App() {
       {activePage === 'incidents' && (
         <IncidentsPage
           incidents={state.incidents}
-          token={token}
-          isDemo={Boolean(user.isDemo)}
-          onRefresh={() => refreshState(Boolean(user.isDemo))}
+          token={null}
+          isDemo={isDemoMode}
+          onRefresh={refreshState}
           onNotify={notify}
         />
       )}
@@ -143,18 +89,18 @@ export default function App() {
         <InventoryPage
           inventory={state.inventory}
           reliefOrders={state.reliefOrders}
-          token={token}
-          isDemo={Boolean(user.isDemo)}
-          onRefresh={() => refreshState(Boolean(user.isDemo))}
+          token={null}
+          isDemo={isDemoMode}
+          onRefresh={refreshState}
           onNotify={notify}
         />
       )}
       {activePage === 'vehicles' && (
         <VehiclesPage
           vehicles={state.vehicles}
-          token={token}
-          isDemo={Boolean(user.isDemo)}
-          onRefresh={() => refreshState(Boolean(user.isDemo))}
+          token={null}
+          isDemo={isDemoMode}
+          onRefresh={refreshState}
           onOpenMap={() => setActivePage('map')}
           onNotify={notify}
         />
@@ -165,9 +111,9 @@ export default function App() {
           incidents={state.incidents}
           zones={state.affectedZones}
           inventory={state.inventory}
-          token={token}
-          isDemo={Boolean(user.isDemo)}
-          onRefresh={() => refreshState(Boolean(user.isDemo))}
+          token={null}
+          isDemo={isDemoMode}
+          onRefresh={refreshState}
           onNotify={notify}
         />
       )}
@@ -175,9 +121,9 @@ export default function App() {
       {activePage === 'agents' && (
         <AgentsPage
           state={state}
-          token={token}
-          isDemo={Boolean(user.isDemo)}
-          onRefresh={() => refreshState(Boolean(user.isDemo))}
+          token={null}
+          isDemo={isDemoMode}
+          onRefresh={refreshState}
           onMissionGenerated={() => setActivePage('missions')}
           onNotify={notify}
         />
@@ -186,8 +132,8 @@ export default function App() {
         <MissionsPage
           missions={state.missions}
           mode={state.mode}
-          token={token}
-          onRefresh={() => refreshState(Boolean(user.isDemo))}
+          token={null}
+          onRefresh={refreshState}
           onNotify={notify}
         />
       )}

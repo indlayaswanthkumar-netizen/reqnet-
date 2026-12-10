@@ -6,7 +6,6 @@ import {
   ClipboardCheck,
   Flame,
   LayoutDashboard,
-  LogOut,
   MapPin,
   Menu,
   Package,
@@ -14,7 +13,6 @@ import {
   Truck,
   X,
 } from 'lucide-react';
-import type { UserProfile } from '../types/resqnet';
 
 export type NavPageId =
   | 'dashboard'
@@ -48,9 +46,7 @@ const NAV_ITEMS: Array<{ id: NavPageId; label: string; Icon: typeof LayoutDashbo
 interface LayoutProps {
   activePage: NavPageId;
   onNavigate: (page: NavPageId) => void;
-  user: UserProfile;
   mode: 'DEMO' | 'CONNECTED';
-  onLogout: () => void;
   onQuickCoordinate: () => void;
   toasts: ToastNotice[];
   onDismissToast: (id: string) => void;
@@ -60,9 +56,7 @@ interface LayoutProps {
 export function Layout({
   activePage,
   onNavigate,
-  user,
   mode,
-  onLogout,
   onQuickCoordinate,
   toasts,
   onDismissToast,
@@ -110,18 +104,10 @@ export function Layout({
         </nav>
 
         <div className="border-t border-[#1E3252] p-4">
-          <div className="text-xs font-medium text-white truncate">{user.fullName}</div>
+          <div className="text-xs font-medium text-white truncate">Incident Command</div>
           <div className="mt-0.5 text-[11px] text-slate-400 truncate">
-            {user.role.toUpperCase()} · {mode === 'CONNECTED' ? 'SUPABASE' : 'DEMO MODE'}
+            HUMAN-IN-THE-LOOP · {mode === 'CONNECTED' ? 'SUPABASE' : 'DEMO MODE'}
           </div>
-          <button
-            type="button"
-            onClick={onLogout}
-            className="mt-3 flex w-full items-center justify-center gap-2 rounded-md border border-[#1E3252] bg-[#0F1A2E] px-3 py-2 text-xs font-medium text-slate-200 hover:bg-[#162540]"
-          >
-            <LogOut className="h-3.5 w-3.5" />
-            <span>Sign Out</span>
-          </button>
         </div>
       </aside>
 
@@ -168,14 +154,10 @@ export function Layout({
               })}
             </nav>
             <div className="border-t border-[#1E3252] p-4">
-              <button
-                type="button"
-                onClick={onLogout}
-                className="flex w-full items-center justify-center gap-2 rounded-md border border-[#1E3252] bg-[#0F1A2E] px-3 py-2 text-xs font-medium text-slate-200"
-              >
-                <LogOut className="h-3.5 w-3.5" />
-                <span>Sign Out</span>
-              </button>
+              <div className="text-xs font-medium text-white truncate">Incident Command</div>
+              <div className="mt-0.5 text-[11px] text-slate-400 truncate">
+                HUMAN-IN-THE-LOOP · {mode === 'CONNECTED' ? 'SUPABASE' : 'DEMO MODE'}
+              </div>
             </div>
           </aside>
         </div>
