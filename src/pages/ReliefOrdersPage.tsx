@@ -20,6 +20,7 @@ interface ReliefOrdersPageProps {
   zones: AffectedZone[];
   inventory: InventoryItem[];
   token: string | null;
+  isDemo?: boolean;
   onRefresh: () => Promise<void>;
   onNotify: (tone: 'success' | 'error' | 'info', msg: string) => void;
 }
@@ -30,6 +31,7 @@ export function ReliefOrdersPage({
   zones,
   inventory,
   token,
+  isDemo = false,
   onRefresh,
   onNotify,
 }: ReliefOrdersPageProps) {
@@ -78,7 +80,8 @@ export function ReliefOrdersPage({
             },
           ],
         },
-        token
+        token,
+        isDemo
       );
       onNotify('success', 'Relief request submitted for commander review.');
       setShowForm(false);
@@ -96,7 +99,7 @@ export function ReliefOrdersPage({
   const handleStatusUpdate = async (order: ReliefOrder, nextStatus: ReliefOrderStatus) => {
     setBusy(true);
     try {
-      await apiService.updateReliefOrder(order.id, { status: nextStatus }, token);
+      await apiService.updateReliefOrder(order.id, { status: nextStatus }, token, isDemo);
       onNotify('success', `Relief request for ${order.zoneName} set to ${nextStatus}.`);
       await onRefresh();
     } catch (err) {

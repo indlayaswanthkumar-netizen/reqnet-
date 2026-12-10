@@ -16,11 +16,13 @@ export function LoginPage({ onAuthenticated }: LoginPageProps) {
   const [fullName, setFullName] = useState('');
   const [organization, setOrganization] = useState('Emergency Logistics Command');
   const [error, setError] = useState<string | null>(null);
+  const [success, setSuccess] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
 
   const handleSubmit = async (e: FormEvent) => {
     e.preventDefault();
     setError(null);
+    setSuccess(null);
 
     const emailErr = validateEmail(email);
     if (emailErr) {
@@ -39,16 +41,28 @@ export function LoginPage({ onAuthenticated }: LoginPageProps) {
 
     setBusy(true);
     try {
-      const result =
-        tab === 'login'
-          ? await apiService.login(email.trim(), password)
-          : await apiService.register({
-              email: email.trim(),
-              password,
-              fullName: fullName.trim(),
-              organization: organization.trim(),
-            });
-      onAuthenticated(result.user, result.token);
+      if (tab === 'login') {
+        const result = await apiService.login(email.trim(), password);
+        onAuthenticated(result.user, result.token);
+        return;
+      }
+
+      const regResult = await apiService.register({
+        email: email.trim(),
+        password,
+        fullName: fullName.trim(),
+        organization: organization.trim(),
+      });
+
+      if (regResult.requiresEmailVerification || !regResult.user || !regResult.token) {
+        setSuccess(regResult.message);
+        setPassword('');
+        setTab('login');
+        return;
+      }
+
+      setSuccess(regResult.message);
+      onAuthenticated(regResult.user, regResult.token);
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Authentication failed.');
     } finally {
@@ -58,6 +72,7 @@ export function LoginPage({ onAuthenticated }: LoginPageProps) {
 
   const handleDemoLogin = async () => {
     setError(null);
+    setSuccess(null);
     setBusy(true);
     try {
       const result = await apiService.startDemoSession();
@@ -94,6 +109,7 @@ export function LoginPage({ onAuthenticated }: LoginPageProps) {
               onClick={() => {
                 setTab('login');
                 setError(null);
+                setSuccess(null);
               }}
               className={`flex items-center justify-center gap-2 rounded py-2 text-xs font-semibold transition-colors ${
                 tab === 'login' ? 'bg-[#132038] text-white' : 'text-slate-400 hover:text-white'
@@ -107,6 +123,7 @@ export function LoginPage({ onAuthenticated }: LoginPageProps) {
               onClick={() => {
                 setTab('register');
                 setError(null);
+                setSuccess(null);
               }}
               className={`flex items-center justify-center gap-2 rounded py-2 text-xs font-semibold transition-colors ${
                 tab === 'register' ? 'bg-[#132038] text-white' : 'text-slate-400 hover:text-white'
@@ -116,6 +133,15 @@ export function LoginPage({ onAuthenticated }: LoginPageProps) {
               <span>Register</span>
             </button>
           </div>
+
+          {success && (
+            <div
+              role="status"
+              className="mb-4 rounded-md border border-emerald-500/40 bg-emerald-950/30 px-3.5 py-2.5 text-xs text-emerald-200"
+            >
+              {success}
+            </div>
+          )}
 
           {error && (
             <div

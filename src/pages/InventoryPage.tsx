@@ -12,6 +12,7 @@ interface InventoryPageProps {
   inventory: InventoryItem[];
   reliefOrders: ReliefOrder[];
   token: string | null;
+  isDemo?: boolean;
   onRefresh: () => Promise<void>;
   onNotify: (tone: 'success' | 'error' | 'info', msg: string) => void;
 }
@@ -20,6 +21,7 @@ export function InventoryPage({
   inventory,
   reliefOrders,
   token,
+  isDemo = false,
   onRefresh,
   onNotify,
 }: InventoryPageProps) {
@@ -122,7 +124,8 @@ export function InventoryPage({
             minimumThreshold: minT,
             unit: unit.trim(),
           },
-          token
+          token,
+          isDemo
         );
         onNotify('success', `Updated stock for ${editing.sku}.`);
       } else {
@@ -138,7 +141,8 @@ export function InventoryPage({
             minimumThreshold: minT,
             unit: unit.trim(),
           },
-          token
+          token,
+          isDemo
         );
         onNotify('success', `Added supply SKU ${sku.trim().toUpperCase()}.`);
       }
@@ -155,7 +159,7 @@ export function InventoryPage({
     if (!deleteTarget) return;
     setBusy(true);
     try {
-      await apiService.deleteInventoryItem(deleteTarget.id, token);
+      await apiService.deleteInventoryItem(deleteTarget.id, token, isDemo);
       onNotify('success', `Removed ${deleteTarget.sku} from inventory.`);
       setDeleteTarget(null);
       await onRefresh();

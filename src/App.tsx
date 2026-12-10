@@ -53,6 +53,7 @@ export default function App() {
   useEffect(() => {
     let mounted = true;
     async function init() {
+      let isDemoBoot = true;
       if (isSupabaseConfigured && supabase) {
         const { data } = await supabase.auth.getSession();
         if (data.session && mounted) {
@@ -60,10 +61,11 @@ export default function App() {
           if (restored && mounted) {
             setUser(restored);
             setToken(data.session.access_token);
+            isDemoBoot = Boolean(restored.isDemo);
           }
         }
       }
-      await refreshState(true);
+      await refreshState(isDemoBoot);
       if (mounted) setLoading(false);
     }
     init();
@@ -132,6 +134,7 @@ export default function App() {
         <IncidentsPage
           incidents={state.incidents}
           token={token}
+          isDemo={Boolean(user.isDemo)}
           onRefresh={() => refreshState(Boolean(user.isDemo))}
           onNotify={notify}
         />
@@ -141,6 +144,7 @@ export default function App() {
           inventory={state.inventory}
           reliefOrders={state.reliefOrders}
           token={token}
+          isDemo={Boolean(user.isDemo)}
           onRefresh={() => refreshState(Boolean(user.isDemo))}
           onNotify={notify}
         />
@@ -149,6 +153,7 @@ export default function App() {
         <VehiclesPage
           vehicles={state.vehicles}
           token={token}
+          isDemo={Boolean(user.isDemo)}
           onRefresh={() => refreshState(Boolean(user.isDemo))}
           onOpenMap={() => setActivePage('map')}
           onNotify={notify}
@@ -161,6 +166,7 @@ export default function App() {
           zones={state.affectedZones}
           inventory={state.inventory}
           token={token}
+          isDemo={Boolean(user.isDemo)}
           onRefresh={() => refreshState(Boolean(user.isDemo))}
           onNotify={notify}
         />
@@ -170,6 +176,7 @@ export default function App() {
         <AgentsPage
           state={state}
           token={token}
+          isDemo={Boolean(user.isDemo)}
           onRefresh={() => refreshState(Boolean(user.isDemo))}
           onMissionGenerated={() => setActivePage('missions')}
           onNotify={notify}

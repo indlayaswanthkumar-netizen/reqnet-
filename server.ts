@@ -204,6 +204,25 @@ async function startServer() {
   const app = express();
   app.use(express.json({ limit: '1mb' }));
 
+  // CORS & Preflight support for API endpoints
+  app.use('/api', (req, res, next) => {
+    const origin = req.headers.origin;
+    if (origin) {
+      res.setHeader('Access-Control-Allow-Origin', origin);
+      res.setHeader('Vary', 'Origin');
+    }
+    res.setHeader('Access-Control-Allow-Methods', 'GET, POST, PUT, PATCH, DELETE, OPTIONS');
+    res.setHeader('Access-Control-Allow-Headers', 'Content-Type, Authorization');
+    if (req.method === 'OPTIONS') {
+      return res.sendStatus(204);
+    }
+    next();
+  });
+
+  app.get('/api/health', (_req, res) => {
+    res.json({ ok: true, service: 'resqnet-ai', timestamp: new Date().toISOString() });
+  });
+
   // Auth routes
   app.post('/api/auth/register', (req, res) => {
     const { email, password, fullName, organization } = req.body ?? {};
@@ -972,6 +991,11 @@ async function startServer() {
     );
 
     return res.json({ mission: updatedMission });
+  });
+
+  // Return structured JSON 404 for unknown API routes instead of falling through to SPA HTML
+  app.all('/api/*', (req, res) => {
+    res.status(404).json({ error: `Unsupported API endpoint: ${req.method} ${req.originalUrl}` });
   });
 
   // Vite Dev Middleware or Static Production Build

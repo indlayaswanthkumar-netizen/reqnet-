@@ -9,6 +9,7 @@ import { ProvenanceTag, SemanticStatus, statusTone } from '../components/StatusT
 interface AgentsPageProps {
   state: AppStatePayload;
   token: string | null;
+  isDemo?: boolean;
   onRefresh: () => Promise<void>;
   onMissionGenerated: () => void;
   onNotify: (tone: 'success' | 'error' | 'info', msg: string) => void;
@@ -17,6 +18,7 @@ interface AgentsPageProps {
 export function AgentsPage({
   state,
   token,
+  isDemo = false,
   onRefresh,
   onMissionGenerated,
   onNotify,
@@ -47,6 +49,7 @@ export function AgentsPage({
         vehicles: state.vehicles,
         reliefOrders: state.reliefOrders,
         token,
+        isDemo,
       });
 
       setLastExecutionBanner({

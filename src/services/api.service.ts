@@ -11,9 +11,21 @@ import type {
 } from '../types/resqnet';
 import type { OrchestrationResponse } from '../agents/orchestrator';
 
+export interface RegisterResult {
+  user: UserProfile | null;
+  token: string | null;
+  requiresEmailVerification: boolean;
+  message: string;
+}
+
 async function parseJsonOrThrow<T>(resp: Response): Promise<T> {
   const data = await resp.json().catch(() => ({}));
   if (!resp.ok) {
+    if (resp.status === 405) {
+      throw new Error(
+        'HTTP 405: Registration API endpoint does not accept POST on this static host. Set VITE_SUPABASE_URL and VITE_SUPABASE_ANON_KEY to use Supabase Auth, or run the full-stack server (npm run dev).'
+      );
+    }
     throw new Error(data?.error || `Request failed (${resp.status})`);
   }
   return data as T;
@@ -25,29 +37,44 @@ function authHeaders(token: string | null): Record<string, string> {
   return headers;
 }
 
+function useSupabase(isDemo = false): boolean {
+  return Boolean(isSupabaseConfigured && supabase && !isDemo);
+}
+
 export const apiService = {
   async login(
     email: string,
     password: string
   ): Promise<{ user: UserProfile; token: string }> {
     if (isSupabaseConfigured && supabase) {
-      const { data, error } = await supabase.auth.signInWithPassword({ email, password });
+      const { data, error } = await supabase.auth.signInWithPassword({
+        email: email.trim(),
+        password,
+      });
       if (error || !data.user || !data.session) {
-        throw new Error(error?.message || 'Supabase sign-in failed.');
+        throw new Error(error?.message || 'Invalid email or password.');
       }
       const { data: profileRow } = await supabase
         .from('profiles')
         .select('*')
         .eq('id', data.user.id)
-        .single();
+        .maybeSingle();
+
+      const meta = (data.user.user_metadata ?? {}) as Record<string, unknown>;
       return {
         token: data.session.access_token,
         user: {
           id: data.user.id,
-          email: data.user.email ?? email,
-          fullName: profileRow?.full_name ?? 'Operator',
-          role: profileRow?.role ?? 'operator',
-          organization: profileRow?.organization ?? 'Emergency Logistics Command',
+          email: data.user.email ?? email.trim(),
+          fullName:
+            (profileRow?.full_name as string | undefined) ??
+            (meta.full_name as string | undefined) ??
+            'Operator',
+          role: (profileRow?.role as UserProfile['role'] | undefined) ?? 'operator',
+          organization:
+            (profileRow?.organization as string | undefined) ??
+            (meta.organization as string | undefined) ??
+            'Emergency Logistics Command',
           isDemo: false,
         },
       };
@@ -56,7 +83,7 @@ export const apiService = {
     const resp = await fetch('/api/auth/login', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ email, password }),
+      body: JSON.stringify({ email: email.trim(), password }),
     });
     return parseJsonOrThrow<{ user: UserProfile; token: string }>(resp);
   },
@@ -66,29 +93,50 @@ export const apiService = {
     password: string;
     fullName: string;
     organization: string;
-  }): Promise<{ user: UserProfile; token: string }> {
+  }): Promise<RegisterResult> {
     if (isSupabaseConfigured && supabase) {
+      const cleanEmail = params.email.trim();
       const { data, error } = await supabase.auth.signUp({
-        email: params.email,
+        email: cleanEmail,
         password: params.password,
         options: {
-          data: { full_name: params.fullName, organization: params.organization },
+          data: {
+            full_name: params.fullName.trim(),
+            organization: params.organization.trim(),
+          },
         },
       });
-      if (error || !data.user) {
-        throw new Error(error?.message || 'Supabase registration failed.');
+
+      if (error) {
+        throw new Error(error.message || 'Supabase registration failed.');
       }
+      if (!data.user) {
+        throw new Error('Supabase did not return a user record during registration.');
+      }
+      if (Array.isArray(data.user.identities) && data.user.identities.length === 0) {
+        throw new Error('An account with this email already exists. Please sign in instead.');
+      }
+
       if (!data.session) {
-        throw new Error('Registration created. Please verify your email before signing in.');
+        return {
+          user: null,
+          token: null,
+          requiresEmailVerification: true,
+          message:
+            'Registration successful! Check your email inbox to confirm your account, then sign in.',
+        };
       }
+
       return {
         token: data.session.access_token,
+        requiresEmailVerification: false,
+        message: 'Account created and signed in via Supabase.',
         user: {
           id: data.user.id,
-          email: data.user.email ?? params.email,
-          fullName: params.fullName,
+          email: data.user.email ?? cleanEmail,
+          fullName: params.fullName.trim(),
           role: 'operator',
-          organization: params.organization,
+          organization: params.organization.trim(),
           isDemo: false,
         },
       };
@@ -97,9 +145,20 @@ export const apiService = {
     const resp = await fetch('/api/auth/register', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(params),
+      body: JSON.stringify({
+        email: params.email.trim(),
+        password: params.password,
+        fullName: params.fullName.trim(),
+        organization: params.organization.trim(),
+      }),
     });
-    return parseJsonOrThrow<{ user: UserProfile; token: string }>(resp);
+    const data = await parseJsonOrThrow<{ user: UserProfile; token: string }>(resp);
+    return {
+      user: data.user,
+      token: data.token,
+      requiresEmailVerification: false,
+      message: 'Operator account created and signed in.',
+    };
   },
 
   async startDemoSession(): Promise<{ user: UserProfile; token: string }> {
@@ -115,13 +174,20 @@ export const apiService = {
         .from('profiles')
         .select('*')
         .eq('id', data.user.id)
-        .single();
+        .maybeSingle();
+      const meta = (data.user.user_metadata ?? {}) as Record<string, unknown>;
       return {
         id: data.user.id,
         email: data.user.email ?? '',
-        fullName: profileRow?.full_name ?? 'Operator',
-        role: profileRow?.role ?? 'operator',
-        organization: profileRow?.organization ?? 'Emergency Logistics Command',
+        fullName:
+          (profileRow?.full_name as string | undefined) ??
+          (meta.full_name as string | undefined) ??
+          'Operator',
+        role: (profileRow?.role as UserProfile['role'] | undefined) ?? 'operator',
+        organization:
+          (profileRow?.organization as string | undefined) ??
+          (meta.organization as string | undefined) ??
+          'Emergency Logistics Command',
         isDemo: false,
       };
     }
@@ -135,7 +201,7 @@ export const apiService = {
   },
 
   async fetchState(forceDemo = false): Promise<AppStatePayload> {
-    if (isSupabaseConfigured && supabase && !forceDemo) {
+    if (useSupabase(forceDemo) && supabase) {
       const [incRes, zoneRes, invRes, vehRes, locRes, ordRes, msnRes, routeRes, logRes, actRes] =
         await Promise.all([
           supabase.from('incidents').select('*').order('created_at', { ascending: false }),
@@ -357,7 +423,46 @@ export const apiService = {
     return parseJsonOrThrow<AppStatePayload>(resp);
   },
 
-  async createIncident(payload: Partial<Incident>, token: string | null): Promise<Incident> {
+  async createIncident(payload: Partial<Incident>, token: string | null, isDemo = false): Promise<Incident> {
+    if (useSupabase(isDemo) && supabase) {
+      const { data, error } = await supabase
+        .from('incidents')
+        .insert({
+          title: payload.title,
+          disaster_type: payload.disasterType,
+          location_name: payload.locationName,
+          latitude: payload.latitude,
+          longitude: payload.longitude,
+          severity: payload.severity,
+          affected_population: payload.affectedPopulation,
+          description: payload.description,
+          weather_summary: payload.weatherSummary ?? 'Unverified local conditions',
+          status: payload.status ?? 'ACTIVE',
+          data_source_label: 'UNVERIFIED',
+          verification_status: 'UNVERIFIED',
+        })
+        .select()
+        .single();
+      if (error || !data) throw new Error(error?.message || 'Failed to create incident in Supabase.');
+      return {
+        id: data.id,
+        title: data.title,
+        disasterType: data.disaster_type,
+        locationName: data.location_name,
+        latitude: data.latitude,
+        longitude: data.longitude,
+        severity: data.severity,
+        affectedPopulation: data.affected_population,
+        description: data.description,
+        weatherSummary: data.weather_summary ?? 'Unverified',
+        status: data.status,
+        dataSourceLabel: data.data_source_label,
+        verificationStatus: data.verification_status,
+        createdAt: data.created_at,
+        updatedAt: data.updated_at,
+      };
+    }
+
     const resp = await fetch('/api/incidents', {
       method: 'POST',
       headers: authHeaders(token),
@@ -367,7 +472,45 @@ export const apiService = {
     return data.incident;
   },
 
-  async updateIncident(id: string, payload: Partial<Incident>, token: string | null): Promise<Incident> {
+  async updateIncident(id: string, payload: Partial<Incident>, token: string | null, isDemo = false): Promise<Incident> {
+    if (useSupabase(isDemo) && supabase) {
+      const { data, error } = await supabase
+        .from('incidents')
+        .update({
+          title: payload.title,
+          disaster_type: payload.disasterType,
+          location_name: payload.locationName,
+          latitude: payload.latitude,
+          longitude: payload.longitude,
+          severity: payload.severity,
+          affected_population: payload.affectedPopulation,
+          description: payload.description,
+          status: payload.status,
+          updated_at: new Date().toISOString(),
+        })
+        .eq('id', id)
+        .select()
+        .single();
+      if (error || !data) throw new Error(error?.message || 'Failed to update incident in Supabase.');
+      return {
+        id: data.id,
+        title: data.title,
+        disasterType: data.disaster_type,
+        locationName: data.location_name,
+        latitude: data.latitude,
+        longitude: data.longitude,
+        severity: data.severity,
+        affectedPopulation: data.affected_population,
+        description: data.description,
+        weatherSummary: data.weather_summary ?? 'Unverified',
+        status: data.status,
+        dataSourceLabel: data.data_source_label,
+        verificationStatus: data.verification_status,
+        createdAt: data.created_at,
+        updatedAt: data.updated_at,
+      };
+    }
+
     const resp = await fetch(`/api/incidents/${id}`, {
       method: 'PUT',
       headers: authHeaders(token),
@@ -377,7 +520,13 @@ export const apiService = {
     return data.incident;
   },
 
-  async deleteIncident(id: string, token: string | null): Promise<void> {
+  async deleteIncident(id: string, token: string | null, isDemo = false): Promise<void> {
+    if (useSupabase(isDemo) && supabase) {
+      const { error } = await supabase.from('incidents').delete().eq('id', id);
+      if (error) throw new Error(error.message);
+      return;
+    }
+
     const resp = await fetch(`/api/incidents/${id}`, {
       method: 'DELETE',
       headers: authHeaders(token),
@@ -385,7 +534,43 @@ export const apiService = {
     await parseJsonOrThrow<{ deletedId: string }>(resp);
   },
 
-  async createInventoryItem(payload: Partial<InventoryItem>, token: string | null): Promise<InventoryItem> {
+  async createInventoryItem(payload: Partial<InventoryItem>, token: string | null, isDemo = false): Promise<InventoryItem> {
+    if (useSupabase(isDemo) && supabase) {
+      const { data, error } = await supabase
+        .from('inventory')
+        .insert({
+          sku: payload.sku,
+          item_name: payload.itemName,
+          category: payload.category,
+          warehouse_name: payload.warehouseName,
+          warehouse_lat: payload.warehouseLat,
+          warehouse_lng: payload.warehouseLng,
+          available_quantity: payload.availableQuantity,
+          reserved_quantity: 0,
+          minimum_threshold: payload.minimumThreshold,
+          unit: payload.unit ?? 'units',
+          data_source_label: 'VERIFIED',
+        })
+        .select()
+        .single();
+      if (error || !data) throw new Error(error?.message || 'Failed to add supply item in Supabase.');
+      return {
+        id: data.id,
+        sku: data.sku,
+        itemName: data.item_name,
+        category: data.category,
+        warehouseName: data.warehouse_name,
+        warehouseLat: data.warehouse_lat,
+        warehouseLng: data.warehouse_lng,
+        availableQuantity: data.available_quantity,
+        reservedQuantity: data.reserved_quantity,
+        minimumThreshold: data.minimum_threshold,
+        unit: data.unit,
+        dataSourceLabel: data.data_source_label,
+        updatedAt: data.updated_at,
+      };
+    }
+
     const resp = await fetch('/api/inventory', {
       method: 'POST',
       headers: authHeaders(token),
@@ -395,7 +580,40 @@ export const apiService = {
     return data.item;
   },
 
-  async updateInventoryItem(id: string, payload: Partial<InventoryItem>, token: string | null): Promise<InventoryItem> {
+  async updateInventoryItem(id: string, payload: Partial<InventoryItem>, token: string | null, isDemo = false): Promise<InventoryItem> {
+    if (useSupabase(isDemo) && supabase) {
+      const { data, error } = await supabase
+        .from('inventory')
+        .update({
+          item_name: payload.itemName,
+          category: payload.category,
+          warehouse_name: payload.warehouseName,
+          available_quantity: payload.availableQuantity,
+          minimum_threshold: payload.minimumThreshold,
+          unit: payload.unit,
+          updated_at: new Date().toISOString(),
+        })
+        .eq('id', id)
+        .select()
+        .single();
+      if (error || !data) throw new Error(error?.message || 'Failed to update inventory in Supabase.');
+      return {
+        id: data.id,
+        sku: data.sku,
+        itemName: data.item_name,
+        category: data.category,
+        warehouseName: data.warehouse_name,
+        warehouseLat: data.warehouse_lat,
+        warehouseLng: data.warehouse_lng,
+        availableQuantity: data.available_quantity,
+        reservedQuantity: data.reserved_quantity,
+        minimumThreshold: data.minimum_threshold,
+        unit: data.unit,
+        dataSourceLabel: data.data_source_label,
+        updatedAt: data.updated_at,
+      };
+    }
+
     const resp = await fetch(`/api/inventory/${id}`, {
       method: 'PUT',
       headers: authHeaders(token),
@@ -405,7 +623,13 @@ export const apiService = {
     return data.item;
   },
 
-  async deleteInventoryItem(id: string, token: string | null): Promise<void> {
+  async deleteInventoryItem(id: string, token: string | null, isDemo = false): Promise<void> {
+    if (useSupabase(isDemo) && supabase) {
+      const { error } = await supabase.from('inventory').delete().eq('id', id);
+      if (error) throw new Error(error.message);
+      return;
+    }
+
     const resp = await fetch(`/api/inventory/${id}`, {
       method: 'DELETE',
       headers: authHeaders(token),
@@ -413,7 +637,47 @@ export const apiService = {
     await parseJsonOrThrow<{ deletedId: string }>(resp);
   },
 
-  async createVehicle(payload: Partial<Vehicle>, token: string | null): Promise<Vehicle> {
+  async createVehicle(payload: Partial<Vehicle>, token: string | null, isDemo = false): Promise<Vehicle> {
+    if (useSupabase(isDemo) && supabase) {
+      const { data, error } = await supabase
+        .from('vehicles')
+        .insert({
+          callsign: payload.callsign,
+          vehicle_type: payload.vehicleType,
+          capacity_units: payload.capacityUnits,
+          fuel_percent: payload.fuelPercent,
+          base_location: payload.baseLocation,
+          status: 'AVAILABLE',
+          data_source_label: 'VERIFIED',
+        })
+        .select()
+        .single();
+      if (error || !data) throw new Error(error?.message || 'Failed to register vehicle in Supabase.');
+      await supabase.from('vehicle_locations').insert({
+        vehicle_id: data.id,
+        latitude: payload.latitude ?? 13.6288,
+        longitude: payload.longitude ?? 79.4192,
+        location_label: payload.baseLocation ?? 'Staging Hub',
+        is_simulated: true,
+      });
+      return {
+        id: data.id,
+        callsign: data.callsign,
+        vehicleType: data.vehicle_type,
+        capacityUnits: data.capacity_units,
+        status: data.status,
+        fuelPercent: data.fuel_percent,
+        baseLocation: data.base_location,
+        assignedMissionId: data.assigned_mission_id,
+        latitude: payload.latitude ?? 13.6288,
+        longitude: payload.longitude ?? 79.4192,
+        locationLabel: data.base_location,
+        isSimulatedLocation: true,
+        dataSourceLabel: data.data_source_label,
+        updatedAt: data.updated_at,
+      };
+    }
+
     const resp = await fetch('/api/vehicles', {
       method: 'POST',
       headers: authHeaders(token),
@@ -423,7 +687,36 @@ export const apiService = {
     return data.vehicle;
   },
 
-  async updateVehicle(id: string, payload: Partial<Vehicle>, token: string | null): Promise<Vehicle> {
+  async updateVehicle(id: string, payload: Partial<Vehicle>, token: string | null, isDemo = false): Promise<Vehicle> {
+    if (useSupabase(isDemo) && supabase) {
+      const { data, error } = await supabase
+        .from('vehicles')
+        .update({
+          status: payload.status,
+          updated_at: new Date().toISOString(),
+        })
+        .eq('id', id)
+        .select()
+        .single();
+      if (error || !data) throw new Error(error?.message || 'Failed to update vehicle in Supabase.');
+      return {
+        id: data.id,
+        callsign: data.callsign,
+        vehicleType: data.vehicle_type,
+        capacityUnits: data.capacity_units,
+        status: data.status,
+        fuelPercent: data.fuel_percent,
+        baseLocation: data.base_location,
+        assignedMissionId: data.assigned_mission_id,
+        latitude: 13.6288,
+        longitude: 79.4192,
+        locationLabel: data.base_location,
+        isSimulatedLocation: true,
+        dataSourceLabel: data.data_source_label,
+        updatedAt: data.updated_at,
+      };
+    }
+
     const resp = await fetch(`/api/vehicles/${id}`, {
       method: 'PUT',
       headers: authHeaders(token),
@@ -433,7 +726,54 @@ export const apiService = {
     return data.vehicle;
   },
 
-  async createReliefOrder(payload: Record<string, unknown>, token: string | null): Promise<ReliefOrder> {
+  async createReliefOrder(payload: Record<string, unknown>, token: string | null, isDemo = false): Promise<ReliefOrder> {
+    if (useSupabase(isDemo) && supabase) {
+      const { data: ord, error } = await supabase
+        .from('relief_orders')
+        .insert({
+          incident_id: payload.incidentId,
+          zone_name: payload.zoneName,
+          requester_name: payload.requesterName,
+          priority: payload.priority,
+          notes: payload.notes,
+          status: 'PENDING',
+          data_source_label: 'UNVERIFIED',
+        })
+        .select()
+        .single();
+      if (error || !ord) throw new Error(error?.message || 'Failed to create relief order in Supabase.');
+
+      const items = (payload.items as Array<Record<string, unknown>>) ?? [];
+      if (items.length > 0) {
+        await supabase.from('relief_order_items').insert(
+          items.map((it) => ({
+            order_id: ord.id,
+            inventory_id: it.inventoryId ?? null,
+            item_name: it.itemName,
+            category: it.category,
+            requested_quantity: it.requestedQuantity,
+            allocated_quantity: 0,
+            unit: it.unit ?? 'units',
+          }))
+        );
+      }
+
+      return {
+        id: ord.id,
+        incidentId: ord.incident_id,
+        zoneId: ord.zone_id,
+        zoneName: ord.zone_name,
+        requesterName: ord.requester_name,
+        priority: ord.priority,
+        status: ord.status,
+        notes: ord.notes ?? '',
+        items: [],
+        dataSourceLabel: ord.data_source_label,
+        createdAt: ord.created_at,
+        updatedAt: ord.updated_at,
+      };
+    }
+
     const resp = await fetch('/api/relief-orders', {
       method: 'POST',
       headers: authHeaders(token),
@@ -443,7 +783,34 @@ export const apiService = {
     return data.order;
   },
 
-  async updateReliefOrder(id: string, payload: Partial<ReliefOrder>, token: string | null): Promise<ReliefOrder> {
+  async updateReliefOrder(id: string, payload: Partial<ReliefOrder>, token: string | null, isDemo = false): Promise<ReliefOrder> {
+    if (useSupabase(isDemo) && supabase) {
+      const { data, error } = await supabase
+        .from('relief_orders')
+        .update({
+          status: payload.status,
+          updated_at: new Date().toISOString(),
+        })
+        .eq('id', id)
+        .select()
+        .single();
+      if (error || !data) throw new Error(error?.message || 'Failed to update relief order in Supabase.');
+      return {
+        id: data.id,
+        incidentId: data.incident_id,
+        zoneId: data.zone_id,
+        zoneName: data.zone_name,
+        requesterName: data.requester_name,
+        priority: data.priority,
+        status: data.status,
+        notes: data.notes ?? '',
+        items: [],
+        dataSourceLabel: data.data_source_label,
+        createdAt: data.created_at,
+        updatedAt: data.updated_at,
+      };
+    }
+
     const resp = await fetch(`/api/relief-orders/${id}`, {
       method: 'PUT',
       headers: authHeaders(token),
@@ -453,7 +820,28 @@ export const apiService = {
     return data.order;
   },
 
-  async fetchWeather(latitude: number, longitude: number): Promise<WeatherReport> {
+  async fetchWeather(latitude: number, longitude: number, isDemo = false): Promise<WeatherReport> {
+    if (useSupabase(isDemo) && supabase) {
+      const { data, error } = await supabase.functions.invoke('weather', {
+        body: { latitude, longitude },
+      });
+      if (!error && data?.current) {
+        return {
+          provider: data.provider,
+          dataSourceLabel: data.dataSourceLabel,
+          retrievedAt: data.retrievedAt,
+          temperatureC: Number(data.current.temperature_2m ?? 28),
+          precipitationMm: Number(data.current.precipitation ?? 0),
+          windSpeedKmh: Number(data.current.wind_speed_10m ?? 12),
+          conditionSummary:
+            Number(data.current.precipitation ?? 0) > 5
+              ? 'Active Rainfall'
+              : 'Observed Conditions',
+          note: data.note,
+        };
+      }
+    }
+
     const resp = await fetch('/api/weather', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },

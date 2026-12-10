@@ -11,11 +11,12 @@ import { ProvenanceTag, SemanticStatus, statusTone } from '../components/StatusT
 interface IncidentsPageProps {
   incidents: Incident[];
   token: string | null;
+  isDemo?: boolean;
   onRefresh: () => Promise<void>;
   onNotify: (tone: 'success' | 'error' | 'info', msg: string) => void;
 }
 
-export function IncidentsPage({ incidents, token, onRefresh, onNotify }: IncidentsPageProps) {
+export function IncidentsPage({ incidents, token, isDemo = false, onRefresh, onNotify }: IncidentsPageProps) {
   const [showForm, setShowForm] = useState(false);
   const [editing, setEditing] = useState<Incident | null>(null);
   const [deleteTarget, setDeleteTarget] = useState<Incident | null>(null);
@@ -99,10 +100,10 @@ export function IncidentsPage({ incidents, token, onRefresh, onNotify }: Inciden
         description: description.trim(),
       };
       if (editing) {
-        await apiService.updateIncident(editing.id, payload, token);
+        await apiService.updateIncident(editing.id, payload, token, isDemo);
         onNotify('success', `Updated incident "${payload.title}".`);
       } else {
-        await apiService.createIncident(payload, token);
+        await apiService.createIncident(payload, token, isDemo);
         onNotify('success', `Created incident "${payload.title}".`);
       }
       setShowForm(false);
@@ -118,7 +119,7 @@ export function IncidentsPage({ incidents, token, onRefresh, onNotify }: Inciden
     if (!deleteTarget) return;
     setBusy(true);
     try {
-      await apiService.deleteIncident(deleteTarget.id, token);
+      await apiService.deleteIncident(deleteTarget.id, token, isDemo);
       onNotify('success', `Removed incident "${deleteTarget.title}".`);
       setDeleteTarget(null);
       await onRefresh();
@@ -131,7 +132,7 @@ export function IncidentsPage({ incidents, token, onRefresh, onNotify }: Inciden
 
   const handleCheckWeather = async (inc: Incident) => {
     try {
-      const report = await apiService.fetchWeather(inc.latitude, inc.longitude);
+      const report = await apiService.fetchWeather(inc.latitude, inc.longitude, isDemo);
       setWeatherPreview({ incidentTitle: inc.title, report });
     } catch (err) {
       onNotify('error', err instanceof Error ? err.message : 'Weather lookup failed.');

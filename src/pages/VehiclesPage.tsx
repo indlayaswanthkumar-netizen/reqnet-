@@ -10,6 +10,7 @@ import { ProvenanceTag, SemanticStatus, statusTone } from '../components/StatusT
 interface VehiclesPageProps {
   vehicles: Vehicle[];
   token: string | null;
+  isDemo?: boolean;
   onRefresh: () => Promise<void>;
   onOpenMap: () => void;
   onNotify: (tone: 'success' | 'error' | 'info', msg: string) => void;
@@ -18,6 +19,7 @@ interface VehiclesPageProps {
 export function VehiclesPage({
   vehicles,
   token,
+  isDemo = false,
   onRefresh,
   onOpenMap,
   onNotify,
@@ -51,7 +53,8 @@ export function VehiclesPage({
           latitude: hub.latitude,
           longitude: hub.longitude,
         },
-        token
+        token,
+        isDemo
       );
       onNotify('success', `Registered fleet vehicle ${callsign.trim().toUpperCase()}.`);
       setCallsign('');
@@ -67,7 +70,7 @@ export function VehiclesPage({
   const handleStatusChange = async (vehicle: Vehicle, nextStatus: VehicleStatus) => {
     setBusy(true);
     try {
-      await apiService.updateVehicle(vehicle.id, { status: nextStatus }, token);
+      await apiService.updateVehicle(vehicle.id, { status: nextStatus }, token, isDemo);
       onNotify('success', `${vehicle.callsign} status updated to ${nextStatus}.`);
       await onRefresh();
     } catch (err) {

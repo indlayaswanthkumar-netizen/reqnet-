@@ -8,12 +8,13 @@ SECURITY DEFINER
 SET search_path = public
 AS $$
 BEGIN
-  INSERT INTO public.profiles (id, email, full_name, role)
+  INSERT INTO public.profiles (id, email, full_name, role, organization)
   VALUES (
     NEW.id,
     COALESCE(NEW.email, ''),
     COALESCE(NEW.raw_user_meta_data->>'full_name', split_part(COALESCE(NEW.email, 'Responder'), '@', 1)),
-    'operator'
+    'operator',
+    COALESCE(NEW.raw_user_meta_data->>'organization', 'Emergency Logistics Command')
   )
   ON CONFLICT (id) DO NOTHING;
   RETURN NEW;
