@@ -1,0 +1,8 @@
+{
+  "name": "RESQNET AI",
+  "description": "Autonomous Emergency Response & Supply Chain Logistics Swarm for disaster relief coordination, multi-agent planning, and human-approved mission dispatch.",
+  "requestFramePermissions": [],
+  "majorCapabilities": [
+    "MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"
+  ]
+}

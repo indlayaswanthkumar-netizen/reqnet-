@@ -1,0 +1,33 @@
+# Supabase local & CLI configuration for RESQNET AI
+project_id = "resqnet-ai"
+
+[api]
+enabled = true
+port = 54321
+schemas = ["public", "graphql_public"]
+extra_search_path = ["public", "extensions"]
+max_rows = 1000
+
+[db]
+port = 54322
+major_version = 15
+
+[studio]
+enabled = true
+port = 54323
+
+[auth]
+enabled = true
+site_url = "http://localhost:3000"
+additional_redirect_urls = ["https://localhost:3000"]
+jwt_expiry = 3600
+enable_signup = true
+
+[functions.coordinate-mission]
+verify_jwt = true
+
+[functions.ai-agent]
+verify_jwt = true
+
+[functions.weather]
+verify_jwt = false
